@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pay Parent Tracker</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-database-compat.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #273449;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --good: #22c55e;
+    --bad: #f43f5e;
+    --warn: #f59e0b;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { padding: 20px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: 0.3px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  main { padding: 20px 24px 60px; max-width: 1400px; margin: 0 auto; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat .value { font-size: 24px; font-weight: 600; margin-top: 4px; }
+  .stat.good .value { color: var(--good); }
+  .stat.bad .value { color: var(--bad); }
+  .stat.warn .value { color: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .child { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; min-height: 280px; }
+  .child-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .child-name { font-size: 18px; font-weight: 600; background: transparent; border: none; color: var(--text); width: 100%; padding: 4px 6px; border-radius: 6px; }
+  .child-name:focus { outline: 1px solid var(--accent); background: var(--panel-2); }
+  .totals { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
+  .pill { padding: 4px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); }
+  .pill.paid { color: var(--good); }
+  .pill.owed { color: var(--bad); }
+  .pill.total { color: var(--accent); }
+  .progress { height: 8px; background: var(--panel-2); border-radius: 6px; overflow: hidden; margin-bottom: 12px; border: 1px solid var(--border); }
+  .progress > div { height: 100%; background: linear-gradient(90deg, var(--good), #16a34a); transition: width .3s ease; }
+  .payments { flex: 1; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+  .activity-group { margin-bottom: 12px; }
+  .group-header { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 8px; align-items: center; padding: 8px; background: var(--panel-2); border-radius: 8px; cursor: pointer; border: 1px solid var(--border); }
+  .group-header:hover { border-color: var(--accent); }
+  .expand-icon { font-size: 12px; color: var(--muted); }
+  .group-items { display: none; padding: 6px 0; margin-top: 4px; }
+  .payment { display: grid; grid-template-columns: auto auto 1fr auto auto auto; gap: 8px; align-items: center; margin-left: 16px; padding: 6px 8px; background: var(--bg); border-radius: 8px; border: 1px solid transparent; }
+  .payment:hover { border-color: var(--border); }
+  .payment .status { font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: var(--panel-2); }
+  .payment .date { font-size: 12px; color: var(--muted); }
+  .payment .amount { font-weight: 600; }
+  .payment .del { background: transparent; border: none; cursor: pointer; font-size: 16px; padding: 2px 6px; border-radius: 4px; }
+  .payment .del:hover { color: var(--bad); background: var(--panel-2); }
+  .add-row { display: grid; grid-template-columns: 1fr 90px auto; gap: 6px; margin-top: 10px; }
+  .add-row input { background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 6px 8px; border-radius: 6px; font-size: 14px; }
+  .add-row input:focus { outline: none; border-color: var(--accent); }
+  .add-row button { background: var(--accent); color: #001018; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+  .add-row button:hover { filter: brightness(1.1); }
+  .actions button { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .actions button:hover { border-color: var(--accent); color: var(--accent); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { color: var(--muted); font-style: italic; text-align: center; padding: 20px 0; font-size: 13px; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000; align-items: center; justify-content: center; }
+  .modal.open { display: flex; }
+  .modal-content { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; max-width: 600px; width: 90%; max-height: 80vh; overflow-y: auto; }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .modal-head h2 { margin: 0; font-size: 18px; }
+  .modal-close { background: none; border: none; color: var(--text); font-size: 20px; cursor: pointer; }
+  .modal-close:hover { color: var(--accent); }
+  textarea { width: 100%; padding: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; font-family: monospace; font-size: 13px; min-height: 120px; resize: vertical; }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .modal-actions { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
+  .modal-actions button { padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; }
+  .modal-actions .btn-primary { background: var(--accent); color: #001018; }
+  .modal-actions .btn-primary:hover { filter: brightness(1.1); }
+  .modal-actions .btn-secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  .modal-actions .btn-secondary:hover { border-color: var(--accent); }
+  .preview-list { margin-top: 12px; max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .preview-item { padding: 6px 8px; margin: 4px 0; background: var(--panel-2); border-radius: 4px; font-size: 12px; }
+  .preview-item .detail { color: var(--muted); }
+  .payments::-webkit-scrollbar { width: 6px; }
+  .payments::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Pay Parent Tracker</h1>
+    <div class="sub">Family payment tracker • <span id="syncStatus">Connecting...</span></div>
+  </div>
+  <div class="actions">
+    <button id="downloadBtn">Download with Data</button>
+    <button id="exportBtn">Export</button>
+    <button id="importBtn">Import</button>
+    <input type="file" id="importFile" accept="application/json" style="display:none" />
+    <button id="ppImportBtn">Import from ParentPay</button>
+    <button id="clearBtn">Clear all</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+</header>
+
+<main>
+  <section class="summary" id="summary"></section>
+  <section class="grid" id="grid"></section>
+</main>
+
+<div class="modal" id="importModal">
+  <div class="modal-content">
+    <div class="modal-head">
+      <h2>Import from ParentPay</h2>
+      <button class="modal-close" id="closeImportModal">&times;</button>
+    </div>
+    <p style="color: var(--muted); font-size: 13px; margin: 0 0 12px 0;">
+      Paste your ParentPay transaction history (copy from the transactions page). We'll auto-detect child names and activities.
+    </p>
+    <textarea id="pasteArea" placeholder="Paste ParentPay transactions here..."></textarea>
+    <div id="preview" class="preview-list" style="display:none;"></div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="cancelImportBtn">Cancel</button>
+      <button class="btn-primary" id="previewBtn">Preview</button>
+      <button class="btn-primary" id="ppImportConfirmBtn" style="display:none;">Import</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'payParentTracker';
+
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyCKpeQTEU1l5Tv6TLhEVEOT2uWLTB0QIyQ",
+  authDomain: "parent-pay-567ad.firebaseapp.com",
+  databaseURL: "https://parent-pay-567ad-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "parent-pay-567ad",
+  storageBucket: "parent-pay-567ad.firebasestorage.app",
+  messagingSenderId: "492639484927",
+  appId: "1:492639484927:web:fc83c0ac252f85c86845ca"
+};
+
+let db = null;
+let firebaseReady = false;
+try {
+  if (typeof firebase !== 'undefined') {
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.database();
+  }
+} catch (err) {
+  console.error('Firebase init error:', err);
+}
+
+function setSyncStatus(text, color) {
+  const el = document.getElementById('syncStatus');
+  if (el) {
+    el.textContent = text;
+    el.style.color = color || '';
+  }
+}
+
+const fmt = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+const today = () => new Date().toISOString().slice(0, 10);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const defaultState = () => ({
+  children: [
+    { id: uid(), name: 'Child 1', payments: [] },
+    { id: uid(), name: 'Child 2', payments: [] },
+    { id: uid(), name: 'Child 3', payments: [] },
+    { id: uid(), name: 'Child 4', payments: [] },
+  ],
+});
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.children) return parsed;
+    }
+  } catch (err) {
+    console.error('Load error:', err);
+  }
+  return defaultState();
+}
+
+let state = loadState();
+let isSyncing = false;
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.error('Save error:', err);
+  }
+  if (db && firebaseReady && !isSyncing) {
+    isSyncing = true;
+    db.ref('data').set(state).then(() => {
+      isSyncing = false;
+      setSyncStatus('Synced ✓', 'var(--good)');
+    }).catch(err => {
+      console.error('Firebase save error:', err);
+      isSyncing = false;
+      setSyncStatus('Sync failed (saved locally)', 'var(--warn)');
+    });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  render();
+  if (!db) {
+    setSyncStatus('Local only', 'var(--muted)');
+    return;
+  }
+  setSyncStatus('Connecting...', 'var(--muted)');
+  db.ref('data').once('value').then(snapshot => {
+    firebaseReady = true;
+    if (snapshot.exists()) {
+      const val = snapshot.val();
+      if (val && val.children) {
+        state = val;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        render();
+      }
+    } else {
+      // Push our local state up to Firebase
+      db.ref('data').set(state);
+    }
+    setSyncStatus('Synced ✓', 'var(--good)');
+    // Real-time updates from other devices
+    db.ref('data').on('value', snap => {
+      if (!isSyncing && snap.exists()) {
+        const val = snap.val();
+        if (val && val.children) {
+          state = val;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          render();
+        }
+      }
+    });
+  }).catch(err => {
+    console.error('Firebase load error:', err);
+    setSyncStatus('Offline (local only)', 'var(--warn)');
+  });
+});
+
+function findChild(id) { return state.children.find(c => c.id === id); }
+function findPayment(child, id) { return child.payments.find(p => p.id === id); }
+
+function render() {
+  renderSummary();
+  renderGrid();
+}
+
+function renderSummary() {
+  let allPaidSum = 0, totalCost = 0, totalBalance = 0, count = 0;
+  for (const c of state.children) {
+    for (const p of c.payments) {
+      if (p.paid) allPaidSum += p.amount;
+      count++;
+    }
+  }
+  const activityGroups = {};
+  for (const c of state.children) {
+    for (const p of c.payments) {
+      if (!activityGroups[p.activity]) activityGroups[p.activity] = { paid: 0, cost: 0 };
+      if (p.paid) activityGroups[p.activity].paid += p.amount;
+      else activityGroups[p.activity].cost += p.amount;
+    }
+  }
+  for (const [activity, group] of Object.entries(activityGroups)) {
+    if (group.cost > 0) {
+      totalCost += group.cost;
+      totalBalance += (group.cost - group.paid);
+    }
+  }
+  const summary = document.getElementById('summary');
+  summary.innerHTML = `
+    <div class="stat"><div class="label">Children</div><div class="value">${state.children.length}</div></div>
+    <div class="stat"><div class="label">Activities</div><div class="value">${count}</div></div>
+    <div class="stat good"><div class="label">Paid</div><div class="value">${fmt.format(allPaidSum)}</div></div>
+    <div class="stat ${totalBalance > 0 ? 'bad' : 'good'}"><div class="label">Balance Owed</div><div class="value">${fmt.format(totalBalance)}</div></div>
+    <div class="stat warn"><div class="label">Total Cost</div><div class="value">${fmt.format(allPaidSum + totalBalance)}</div></div>
+  `;
+}
+
+function renderGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  state.children.forEach((child) => {
+    const allPaidSum = child.payments.filter(p => p.paid).reduce((sum, p) => sum + p.amount, 0);
+    const activityGroups = {};
+    for (const p of child.payments) {
+      if (!activityGroups[p.activity]) activityGroups[p.activity] = { paid: 0, cost: 0 };
+      if (p.paid) activityGroups[p.activity].paid += p.amount;
+      else activityGroups[p.activity].cost += p.amount;
+    }
+    let costSum = 0, paidForCostActivities = 0;
+    for (const [activity, group] of Object.entries(activityGroups)) {
+      if (group.cost > 0) {
+        costSum += group.cost;
+        paidForCostActivities += group.paid;
+      }
+    }
+    const balanceSum = costSum - paidForCostActivities;
+    const pct = costSum > 0 ? Math.round((paidForCostActivities / costSum) * 100) : 0;
+    const card = document.createElement('div');
+    card.className = 'child';
+    card.innerHTML = `
+      <div class="child-head">
+        <input class="child-name" data-id="${child.id}" value="${escapeHtml(child.name)}" />
+        ${child.payments.length === 0 ? `<button class="del-child" data-id="${child.id}" title="Delete empty child" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:4px;">&times;</button>` : ''}
+      </div>
+      <div class="totals">
+        <span class="pill paid">Paid ${fmt.format(allPaidSum)}</span>
+        <span class="pill owed">Owed ${fmt.format(balanceSum)}</span>
+        <span class="pill total">Total ${fmt.format(allPaidSum + balanceSum)}</span>
+      </div>
+      <div class="progress" title="${pct}% paid"><div style="width:${pct}%"></div></div>
+      <div class="payments" data-child="${child.id}">
+        ${child.payments.length === 0 ? '<div class="empty">No activities yet — add one below</div>' : Object.entries(activityGroups).map(([activity, items]) => {
+          const paidTotal = items.paid;
+          const costTotal = items.cost;
+          const actBalance = costTotal - paidTotal;
+          return `
+            <div class="activity-group" data-activity="${escapeHtml(activity)}">
+              <div class="group-header">
+                <span class="expand-icon">▶</span>
+                <strong>${escapeHtml(activity)}</strong>
+                <span style="color:var(--good);font-weight:600;min-width:60px;text-align:right;">Paid ${fmt.format(paidTotal)}</span>
+                ${costTotal > 0 ? `<span style="color:${actBalance > 0 ? 'var(--bad)' : 'var(--good)'};font-weight:600;min-width:60px;text-align:right;">Balance ${fmt.format(actBalance)}</span>` : ''}
+              </div>
+              <div class="group-items">
+                ${child.payments.filter(p => p.activity === activity).sort((a, b) => b.paid - a.paid).map(p => {
+                  const color = p.paid ? 'var(--good)' : 'var(--bad)';
+                  const status = p.paid ? 'PAID' : 'OWED';
+                  return `
+                    <div class="payment" data-child="${child.id}" data-id="${p.id}">
+                      <span class="status" style="color:${color};">${status}</span>
+                      <span style="font-size:12px;color:var(--muted);">${p.date}</span>
+                      <span>${escapeHtml(p.activity)}</span>
+                      <span class="amount" style="color:${color};">${fmt.format(p.amount)}</span>
+                      <button class="del" data-id="${p.id}" title="Delete" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:4px;">&times;</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <form class="add-row" data-child="${child.id}">
+        <input type="text" name="activity" placeholder="Activity (e.g. School Transport)" required />
+        <input type="number" name="amount" step="0.01" min="0" max="9999.99" placeholder="£ total cost" required />
+        <button type="submit">Add</button>
+      </form>
+    `;
+    grid.appendChild(card);
+  });
+  attachHandlers();
+}
+
+function attachHandlers() {
+  document.querySelectorAll('.del-child').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      const child = findChild(btn.dataset.id);
+      if (child && child.payments.length === 0) {
+        state.children = state.children.filter(c => c.id !== btn.dataset.id);
+        save(); render();
+      }
+    });
+  });
+
+  document.querySelectorAll('.group-header').forEach(header => {
+    header.addEventListener('click', e => {
+      const group = header.closest('.activity-group');
+      const items = group.querySelector('.group-items');
+      const icon = header.querySelector('.expand-icon');
+      const isOpen = items.style.display !== 'none';
+      items.style.display = isOpen ? 'none' : 'block';
+      icon.textContent = isOpen ? '▶' : '▼';
+    });
+  });
+
+  document.querySelectorAll('.payment .del').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      const payment = btn.closest('.payment');
+      const childId = payment.dataset.child;
+      const paymentId = btn.dataset.id;
+      const child = findChild(childId);
+      if (child) {
+        const p = findPayment(child, paymentId);
+        if (p && confirm(`Delete "${p.activity}"?`)) {
+          child.payments = child.payments.filter(x => x.id !== paymentId);
+          save(); render();
+        }
+      }
+    });
+  });
+
+  document.querySelectorAll('.child-name').forEach(el => {
+    el.addEventListener('change', e => {
+      const child = findChild(e.target.dataset.id);
+      if (child) { child.name = e.target.value.trim() || 'Unnamed'; save(); render(); }
+    });
+  });
+
+  document.querySelectorAll('.add-row').forEach(form => {
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const child = findChild(form.dataset.child);
+      if (!child) return;
+      const fd = new FormData(form);
+      const activity = String(fd.get('activity') || '').trim();
+      const amount = Number(fd.get('amount')) || 0;
+      if (!activity || amount <= 0) return;
+      child.payments.push({ id: uid(), activity, amount, paid: false, date: today() });
+      save(); render();
+      form.reset();
+      setTimeout(() => {
+        const group = form.parentElement.querySelector(`.activity-group[data-activity="${escapeHtml(activity)}"]`);
+        if (group) {
+          const header = group.querySelector('.group-header');
+          const items = group.querySelector('.group-items');
+          const icon = header.querySelector('.expand-icon');
+          items.style.display = 'block';
+          icon.textContent = '▼';
+        }
+      }, 0);
+    });
+  });
+}
+
+// ParentPay Import
+function parseDate(dateStr) {
+  const months = { 'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04', 'May': '05', 'Jun': '06',
+    'Jul': '07', 'Aug': '08', 'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12' };
+  const parts = dateStr.trim().split(/\s+/);
+  if (parts.length < 3) return today();
+  const day = parts[0].padStart(2, '0');
+  const month = months[parts[1]] || '01';
+  const year = '20' + parts[2];
+  return `${year}-${month}-${day}`;
+}
+
+function parseParentPayPaste(text) {
+  const lines = text.split('\n').map(l => l.trim());
+  const parsed = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line) { i++; continue; }
+    const parts = line.split('\t');
+    if (parts.length < 2 || !parts[0]) { i++; continue; }
+    const childName = parts[0]?.trim();
+    const activity = parts[1]?.trim();
+    const dateStr = parts[2]?.trim();
+    let amountStr = parts[6]?.trim();
+    if (!amountStr) {
+      i++;
+      if (i < lines.length) {
+        const nextParts = lines[i].split('\t');
+        amountStr = nextParts[0]?.trim() || nextParts[6]?.trim();
+      }
+    }
+    if (!childName || !activity || !dateStr || !amountStr) { i++; continue; }
+    if (!amountStr.includes('£')) { i++; continue; }
+    const amountMatch = amountStr.match(/£([\d.]+)/);
+    if (!amountMatch) { i++; continue; }
+    const amount = parseFloat(amountMatch[1]);
+    if (amount <= 0) { i++; continue; }
+    const isoDate = parseDate(dateStr);
+    parsed.push({ date: isoDate, childName, activity, amount, paid: true });
+    i++;
+  }
+  return parsed;
+}
+
+const importModal = document.getElementById('importModal');
+const pasteArea = document.getElementById('pasteArea');
+const preview = document.getElementById('preview');
+const previewBtn = document.getElementById('previewBtn');
+const ppImportConfirmBtn = document.getElementById('ppImportConfirmBtn');
+const cancelImportBtn = document.getElementById('cancelImportBtn');
+const closeImportModal = document.getElementById('closeImportModal');
+let pendingImport = [];
+
+function openImportModal() {
+  importModal.classList.add('open');
+  pasteArea.focus();
+}
+
+function closeModal() {
+  importModal.classList.remove('open');
+  pasteArea.value = '';
+  preview.innerHTML = '';
+  preview.style.display = 'none';
+  previewBtn.style.display = 'block';
+  ppImportConfirmBtn.style.display = 'none';
+  pendingImport = [];
+}
+
+previewBtn.addEventListener('click', () => {
+  const parsed = parseParentPayPaste(pasteArea.value);
+  if (parsed.length === 0) {
+    alert('No transactions found. Make sure to paste the ParentPay transaction history.');
+    return;
+  }
+  pendingImport = parsed;
+  preview.innerHTML = parsed.map(p => `
+    <div class="preview-item">
+      <strong>${escapeHtml(p.childName)}</strong> — ${escapeHtml(p.activity)}
+      <div class="detail">${fmt.format(p.amount)} · ${p.date} · ✓ Paid</div>
+    </div>
+  `).join('');
+  preview.style.display = 'block';
+  previewBtn.style.display = 'none';
+  ppImportConfirmBtn.style.display = 'block';
+  ppImportConfirmBtn.focus();
+});
+
+ppImportConfirmBtn.addEventListener('click', () => {
+  for (const p of pendingImport) {
+    let child = state.children.find(c => c.name === p.childName);
+    if (!child) {
+      child = { id: uid(), name: p.childName, payments: [] };
+      state.children.push(child);
+    }
+    const exists = child.payments.find(x => x.date === p.date && x.activity === p.activity && Math.abs(x.amount - p.amount) < 0.01);
+    if (!exists) {
+      child.payments.push({ id: uid(), activity: p.activity, amount: p.amount, paid: p.paid, date: p.date });
+    }
+  }
+  save(); render(); closeModal();
+  alert(`Imported ${pendingImport.length} transaction(s)`);
+});
+
+cancelImportBtn.addEventListener('click', closeModal);
+closeImportModal.addEventListener('click', closeModal);
+document.getElementById('ppImportBtn').addEventListener('click', openImportModal);
+
+// Export/Import
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  const dataStr = JSON.stringify(state);
+  const html = document.documentElement.outerHTML;
+  const withData = html.replace(
+    'let state = loadState();',
+    `let state = ${dataStr};`
+  );
+  const blob = new Blob([withData], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `pay-parent-tracker-${today()}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `pay-parent-tracker-${today()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('importBtn').addEventListener('click', () => {
+  document.getElementById('importFile').click();
+});
+
+document.getElementById('importFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (!parsed.children) throw new Error('bad shape');
+      state = parsed;
+      save(); render();
+    } catch (err) {
+      alert('Could not import: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  if (!confirm('Clear all transactions? Child names will be kept.')) return;
+  state.children.forEach(c => c.payments = []);
+  save(); render();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (!confirm('Reset all data? This cannot be undone.')) return;
+  state = defaultState();
+  save(); render();
+});
+</script>
+</body>
+</html>
